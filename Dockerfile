@@ -15,11 +15,12 @@ WORKDIR /var/www/html
 
 RUN apt-get update && apt-get install -y \
     git unzip libzip-dev libicu-dev libpng-dev \
-    libjpeg62-turbo-dev libfreetype6-dev \
+    libjpeg62-turbo-dev libfreetype6-dev libwebp-dev \
     && docker-php-ext-configure gd \
-       --with-freetype --with-jpeg \
+       --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install \
        pdo_mysql bcmath zip intl gd opcache pcntl \
+    && php -r 'exit(function_exists("imagewebp") ? 0 : 1);' \
     && rm -rf /var/lib/apt/lists/*
 
 RUN a2enmod rewrite \

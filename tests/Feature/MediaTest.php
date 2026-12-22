@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Media;
+use App\Models\Profile;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class MediaTest extends TestCase
@@ -26,6 +28,39 @@ class MediaTest extends TestCase
         $this->delete('/admin/media/'.$media->id)->assertSessionHas('success');
         $this->assertModelMissing($media);
         Storage::disk('local')->assertMissing($media->path);
+    }
+
+    #[TestWith(['png'])]
+    #[TestWith(['jpg'])]
+    public function test_profile_photograph_upload_is_resized_and_can_be_saved(string $extension): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->administrator()->create();
+        $profile = Profile::firstOrFail();
+        $editUrl = '/admin/content/profile/'.$profile->id.'/edit';
+
+        $this->actingAs($admin)->from($editUrl)->post('/admin/media', [
+            'files' => [UploadedFile::fake()->image('portrait.'.$extension, 3000, 2000)],
+            'alt' => 'Professional profile photograph',
+        ])->assertRedirect($editUrl)->assertSessionHasNoErrors();
+
+        $media = Media::where('name', 'portrait.'.$extension)->firstOrFail();
+        Storage::disk('local')->assertExists($media->path);
+        $image = getimagesizefromstring(Storage::disk('local')->get($media->path));
+        $this->assertSame(2400, $image[0]);
+        $this->assertSame(1600, $image[1]);
+        $this->assertContains($image['mime'], ['image/webp', 'image/png']);
+        $this->assertSame($image['mime'], $media->mime_type);
+        $this->assertSame(2400, $media->width);
+        $this->assertSame(1600, $media->height);
+        $this->assertSame(Storage::disk('local')->size($media->path), $media->size);
+
+        $this->put('/admin/content/profile/'.$profile->id, [
+            ...$profile->only($profile->getFillable()),
+            'photo_id' => $media->id,
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('profiles', ['id' => $profile->id, 'photo_id' => $media->id]);
+        $this->get('/media/'.$media->id)->assertOk()->assertHeader('Content-Type', $media->mime_type);
     }
 
     public function test_active_file_formats_are_rejected(): void

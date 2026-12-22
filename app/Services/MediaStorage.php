@@ -31,14 +31,24 @@ class MediaStorage
             imagealphablending($resized, false);
             imagesavealpha($resized, true);
             imagecopyresampled($resized, $image, 0, 0, 0, 0, $width, $height, $info[0], $info[1]);
+            $format = function_exists('imagewebp') ? 'webp' : 'png';
             ob_start();
-            imagewebp($resized, null, 85);
-            $bytes = ob_get_clean();
-            imagedestroy($image);
-            imagedestroy($resized);
-            $path = 'media/'.Str::uuid().'.webp';
+            try {
+                $encoded = $format === 'webp'
+                    ? imagewebp($resized, null, 85)
+                    : imagepng($resized, null, 6);
+                $bytes = ob_get_contents();
+            } finally {
+                ob_end_clean();
+                imagedestroy($image);
+                imagedestroy($resized);
+            }
+            if (! $encoded || ! is_string($bytes) || $bytes === '') {
+                throw ValidationException::withMessages(['files' => 'This image could not be processed.']);
+            }
+            $path = 'media/'.Str::uuid().'.'.$format;
             Storage::disk('local')->put($path, $bytes);
-            $mime = 'image/webp';
+            $mime = 'image/'.$format;
         } else {
             $path = $file->store('media', 'local');
         }

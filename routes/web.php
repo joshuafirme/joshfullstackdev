@@ -44,5 +44,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'can:manage-content'
     Route::post('/content/{resource}', [ContentController::class, 'store'])->name('content.store');
     Route::get('/content/{resource}/{id}/edit', [ContentController::class, 'edit'])->whereNumber('id')->name('content.edit');
     Route::put('/content/{resource}/{id}', [ContentController::class, 'update'])->whereNumber('id')->name('content.update');
-    Route::delete('/content/{resource}/{id}',[ContentController::class, 'destroy'])->whereNumber('id')->name('content.destroy');
+    Route::delete('/content/{resource}/{id}', [ContentController::class, 'destroy'])->whereNumber('id')->name('content.destroy');
 });
+
+require __DIR__.'/workspace.php';

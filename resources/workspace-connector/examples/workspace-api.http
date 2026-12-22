@@ -1,0 +1,29 @@
+# Use an HTTP client with local secret variables. Never commit actual values.
+@origin = https://your-domain.example
+@deviceToken = REPLACE_IN_LOCAL_SECRET_STORE
+@pairingCode = REPLACE_WITH_ONE_TIME_CODE
+
+### Register once (a lost response requires a new single-use code)
+POST {{origin}}/api/workspace/v1/devices/register
+Content-Type: application/json
+Accept: application/json
+
+{"pairing_code":"{{pairingCode}}","name":"Synthetic device","os":"Windows","connector_version":"1.0.0","codex_version":"0.146.1"}
+
+### Current device status
+GET {{origin}}/api/workspace/v1/devices/status
+Authorization: Bearer {{deviceToken}}
+Accept: application/json
+
+### Assigned projects
+GET {{origin}}/api/workspace/v1/projects?page=1
+Authorization: Bearer {{deviceToken}}
+Accept: application/json
+
+### Retry the exact same request body to verify idempotency
+POST {{origin}}/api/workspace/v1/conversations/batch
+Authorization: Bearer {{deviceToken}}
+Content-Type: application/json
+Accept: application/json
+
+{"request_id":"6b6639fc-5388-4fa3-ae06-62b9dac2e120","project_id":1,"conversations":[{"thread_id":"synthetic-thread","title":"Reviewed synthetic notes","updated_at":"2026-12-01T10:00:00Z","messages":[{"turn_id":"synthetic-turn","item_id":"synthetic-item","role":"assistant","content":"Use a reviewed asynchronous workflow.","position":0,"updated_at":"2026-12-01T10:00:00Z"}]}]}

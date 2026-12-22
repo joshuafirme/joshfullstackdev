@@ -1,0 +1,629 @@
+{
+    "openapi": "3.0.3",
+    "info": {
+        "title": "Private Developer Workspace API",
+        "version": "1.0.0",
+        "description": "Maximum request size 1 MiB. Private/no-store. HTTPS required outside loopback development. No browser cookies. Pairing: 5/min/IP; authenticated: 60/min/device. Only approved and filtered content; never tool output or files."
+    },
+    "servers": [
+        {
+            "url": "https://your-domain.example/api/workspace/v1"
+        }
+    ],
+    "paths": {
+        "/devices/register": {
+            "post": {
+                "summary": "Exchange a five-minute single-use pairing code for a device token",
+                "security": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": [
+                                    "pairing_code",
+                                    "name",
+                                    "os",
+                                    "connector_version",
+                                    "codex_version"
+                                ],
+                                "properties": {
+                                    "pairing_code": {
+                                        "type": "string"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "os": {
+                                        "type": "string"
+                                    },
+                                    "connector_version": {
+                                        "type": "string"
+                                    },
+                                    "codex_version": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        },
+        "/devices/heartbeat": {
+            "post": {
+                "summary": "Update only the authenticated device heartbeat",
+                "security": [
+                    {
+                        "deviceToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "connector_version": {
+                                        "type": "string"
+                                    },
+                                    "codex_version": {
+                                        "type": "string"
+                                    },
+                                    "project_paths": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "object",
+                                            "required": [
+                                                "project_id",
+                                                "local_path"
+                                            ],
+                                            "properties": {
+                                                "project_id": {
+                                                    "type": "integer"
+                                                },
+                                                "local_path": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        },
+        "/devices/status": {
+            "get": {
+                "summary": "Read authenticated device status",
+                "security": [
+                    {
+                        "deviceToken": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        },
+        "/devices/disconnect": {
+            "post": {
+                "summary": "Revoke the current device token",
+                "security": [
+                    {
+                        "deviceToken": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        },
+        "/projects": {
+            "get": {
+                "summary": "List only enabled projects assigned to this device",
+                "security": [
+                    {
+                        "deviceToken": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        },
+        "/conversations/sync": {
+            "post": {
+                "summary": "Transactionally upsert approved messages; retry request_id with identical payload",
+                "security": [
+                    {
+                        "deviceToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "request_id",
+                                    "project_id",
+                                    "conversations"
+                                ],
+                                "properties": {
+                                    "request_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "project_id": {
+                                        "type": "integer"
+                                    },
+                                    "conversations": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 10,
+                                        "items": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                                "thread_id",
+                                                "title",
+                                                "updated_at",
+                                                "messages"
+                                            ],
+                                            "properties": {
+                                                "thread_id": {
+                                                    "type": "string",
+                                                    "maxLength": 190
+                                                },
+                                                "title": {
+                                                    "type": "string",
+                                                    "maxLength": 255
+                                                },
+                                                "created_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "updated_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "messages": {
+                                                    "type": "array",
+                                                    "maxItems": 200,
+                                                    "items": {
+                                                        "type": "object",
+                                                        "additionalProperties": false,
+                                                        "required": [
+                                                            "turn_id",
+                                                            "item_id",
+                                                            "role",
+                                                            "content",
+                                                            "position",
+                                                            "updated_at"
+                                                        ],
+                                                        "properties": {
+                                                            "turn_id": {
+                                                                "type": "string",
+                                                                "maxLength": 190
+                                                            },
+                                                            "item_id": {
+                                                                "type": "string",
+                                                                "maxLength": 190
+                                                            },
+                                                            "role": {
+                                                                "enum": [
+                                                                    "user",
+                                                                    "assistant"
+                                                                ]
+                                                            },
+                                                            "content": {
+                                                                "type": "string",
+                                                                "maxLength": 50000
+                                                            },
+                                                            "position": {
+                                                                "type": "integer",
+                                                                "minimum": 0
+                                                            },
+                                                            "updated_at": {
+                                                                "type": "string",
+                                                                "format": "date-time"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "git_context": {
+                                        "type": "object",
+                                        "properties": {
+                                            "repository": {
+                                                "type": "string"
+                                            },
+                                            "branch": {
+                                                "type": "string"
+                                            },
+                                            "commit": {
+                                                "type": "string"
+                                            },
+                                            "commit_message": {
+                                                "type": "string"
+                                            },
+                                            "working_tree": {
+                                                "enum": ["clean", "modified"]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        },
+        "/conversations/batch": {
+            "post": {
+                "summary": "Alias for transactional batches of at most ten conversations",
+                "security": [
+                    {
+                        "deviceToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "request_id",
+                                    "project_id",
+                                    "conversations"
+                                ],
+                                "properties": {
+                                    "request_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "project_id": {
+                                        "type": "integer"
+                                    },
+                                    "conversations": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 10,
+                                        "items": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                                "thread_id",
+                                                "title",
+                                                "updated_at",
+                                                "messages"
+                                            ],
+                                            "properties": {
+                                                "thread_id": {
+                                                    "type": "string",
+                                                    "maxLength": 190
+                                                },
+                                                "title": {
+                                                    "type": "string",
+                                                    "maxLength": 255
+                                                },
+                                                "created_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "updated_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "messages": {
+                                                    "type": "array",
+                                                    "maxItems": 200,
+                                                    "items": {
+                                                        "type": "object",
+                                                        "additionalProperties": false,
+                                                        "required": [
+                                                            "turn_id",
+                                                            "item_id",
+                                                            "role",
+                                                            "content",
+                                                            "position",
+                                                            "updated_at"
+                                                        ],
+                                                        "properties": {
+                                                            "turn_id": {
+                                                                "type": "string",
+                                                                "maxLength": 190
+                                                            },
+                                                            "item_id": {
+                                                                "type": "string",
+                                                                "maxLength": 190
+                                                            },
+                                                            "role": {
+                                                                "enum": [
+                                                                    "user",
+                                                                    "assistant"
+                                                                ]
+                                                            },
+                                                            "content": {
+                                                                "type": "string",
+                                                                "maxLength": 50000
+                                                            },
+                                                            "position": {
+                                                                "type": "integer",
+                                                                "minimum": 0
+                                                            },
+                                                            "updated_at": {
+                                                                "type": "string",
+                                                                "format": "date-time"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "git_context": {
+                                        "type": "object",
+                                        "properties": {
+                                            "repository": {
+                                                "type": "string"
+                                            },
+                                            "branch": {
+                                                "type": "string"
+                                            },
+                                            "commit": {
+                                                "type": "string"
+                                            },
+                                            "commit_message": {
+                                                "type": "string"
+                                            },
+                                            "working_tree": {
+                                                "enum": ["clean", "modified"]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        },
+        "/handoffs": {
+            "post": {
+                "summary": "Create an explicitly reviewed handoff; retry-safe by device/request_id",
+                "security": [
+                    {
+                        "deviceToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": [
+                                    "request_id",
+                                    "project_id",
+                                    "title",
+                                    "details"
+                                ],
+                                "properties": {
+                                    "request_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "project_id": {
+                                        "type": "integer"
+                                    },
+                                    "title": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "details": {
+                                        "type": "object"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success: data object; paginated projects include meta"
+                    },
+                    "401": {
+                        "description": "Invalid, expired, disabled or revoked device credentials"
+                    },
+                    "403": {
+                        "description": "Project or endpoint permission denied"
+                    },
+                    "409": {
+                        "description": "Pairing replay, idempotency mismatch or deleted conversation"
+                    },
+                    "413": {
+                        "description": "Payload exceeds 1 MiB"
+                    },
+                    "422": {
+                        "description": "Validation failed: message and errors"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded; honor Retry-After"
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "securitySchemes": {
+            "deviceToken": {
+                "type": "http",
+                "scheme": "bearer"
+            }
+        }
+    }
+}

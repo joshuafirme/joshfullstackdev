@@ -88,8 +88,9 @@ onUnmounted(() => {
             <Link href="/admin" class="admin-brand"
                 ><div class="admin-brand-mark">JF</div>
                 <div>
-                    <strong>{{ page.props.settings?.site_name }}</strong
-                    ><small>Content studio</small>
+                    <strong>{{ page.props.settings?.site_name }}</strong><small
+                        >Content studio</small
+                    >
                 </div></Link
             >
             <nav class="sidebar-nav">
@@ -123,6 +124,61 @@ onUnmounted(() => {
                     @click="mobileOpen = false"
                     ><Icon :name="icon(item.key)" :size="18" /><span>{{
                         item.label
+                    }}</span></Link
+                >
+                <div class="sidebar-label">Developer Workspace</div>
+                <Link
+                    v-for="item in [
+                        ['Overview', '/admin/workspace', 'dashboard'],
+                        [
+                            'Dev Projects',
+                            '/admin/workspace/records/projects',
+                            'projects',
+                        ],
+                        [
+                            'Conversations',
+                            '/admin/workspace/conversations',
+                            'terminal',
+                        ],
+                        [
+                            'Knowledge Base',
+                            '/admin/workspace/records/knowledge',
+                            'file',
+                        ],
+                        [
+                            'Project Handoffs',
+                            '/admin/workspace/records/handoffs',
+                            'workflow',
+                        ],
+                        [
+                            'Development Tasks',
+                            '/admin/workspace/records/tasks',
+                            'check',
+                        ],
+                        [
+                            'Connected Devices',
+                            '/admin/workspace/devices',
+                            'server',
+                        ],
+                        ['Sync Logs', '/admin/workspace/sync-logs', 'list'],
+                        [
+                            'Workspace Settings',
+                            '/admin/workspace/settings',
+                            'lock',
+                        ],
+                    ]"
+                    :key="item[1]"
+                    :href="item[1]"
+                    :title="item[0]"
+                    :class="{
+                        active:
+                            item[1] === '/admin/workspace'
+                                ? page.url === item[1]
+                                : page.url.startsWith(item[1]),
+                    }"
+                    @click="mobileOpen = false"
+                    ><Icon :name="item[2]" :size="18" /><span>{{
+                        item[0]
                     }}</span></Link
                 >
                 <div class="sidebar-label">Manage</div>
@@ -244,8 +300,7 @@ onUnmounted(() => {
                 >
                     <span>{{
                         page.props.flash.success || page.props.flash.error
-                    }}</span
-                    ><button
+                    }}</span><button
                         aria-label="Dismiss notification"
                         class="icon-button"
                         @click="dismissed = true"

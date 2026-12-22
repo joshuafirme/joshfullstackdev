@@ -29,3 +29,6 @@ Thumbs.db
 /tmp/
 /bootstrap/ssr/
 /database/database.sqlite*
+
+# Private connector-owned encrypted state
+*.dpapi

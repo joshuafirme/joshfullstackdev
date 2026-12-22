@@ -3,6 +3,13 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Models\Workspace\Conversation;
+use App\Models\Workspace\Device;
+use App\Models\Workspace\Handoff;
+use App\Models\Workspace\KnowledgeEntry;
+use App\Models\Workspace\Project;
+use App\Models\Workspace\Task;
+use App\Policies\WorkspacePolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -23,6 +30,12 @@ class AppServiceProvider extends ServiceProvider
             URL::forceHttps();
         }
         Model::preventLazyLoading(! app()->isProduction());
+        Gate::define('manage-workspace', fn (User $user) => $user->is_admin);
+        foreach ([Project::class, Conversation::class, Device::class, Task::class, KnowledgeEntry::class, Handoff::class] as $model) {
+            Gate::policy($model, WorkspacePolicy::class);
+        }
+        RateLimiter::for('workspace-pairing', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
+        RateLimiter::for('workspace-device', fn (Request $request) => Limit::perMinute(60)->by((string) $request->attributes->get('workspace_device')?->id));
         Gate::define('manage-content', fn (User $user) => $user->is_admin);
         RateLimiter::for('login', fn (Request $request) => [
             Limit::perMinute(5)->by(strtolower((string) $request->input('email')).'|'.$request->ip()),

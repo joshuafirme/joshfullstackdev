@@ -7,3 +7,6 @@ public/build
 public/storage
 storage/logs/*
 bootstrap/cache/*.php
+/tmp
+.codex
+*.dpapi

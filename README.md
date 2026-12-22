@@ -57,38 +57,36 @@ Seeding is additive and preserves CMS edits. Back up before importing revised se
 
 Tests use an isolated in-memory SQLite database. They cover authentication/throttling, authorization, passwords, project CRUD/publication/restoration/ordering, HTML sanitization, draft privacy, contact validation/spam protection/throttling, safe uploads, media reference protection, public page props, CV download, sitemap and maintenance mode.
 
-Public pages are pre-rendered by the Node SSR service. Production enables INERTIA_SSR_THROW_ON_ERROR=true so rendering failures are observable rather than silently returning an empty shell. Keep SSR running. Metadata includes titles, descriptions, canonical URLs, Open Graph and Person structured data. A generated PNG Open Graph image is included; replace it with an approved asset in Website settings when needed.
+Client and SSR bundles are compiled by npm run build. The checked-in production Compose configuration currently disables Inertia SSR and does not run an SSR service; do not assume production pages are pre-rendered. Local SSR can be run with npm run ssr. Metadata includes titles, descriptions, canonical URLs, Open Graph and Person structured data. Replace the generated Open Graph image with an approved asset through Website settings when needed.
 
 ## Docker production deployment
 
-The Dockerfile provides app, web and ssr targets. Compose runs PHP-FPM, Nginx, MySQL, Inertia SSR, queue worker and one scheduler. Only Nginx publishes a host port. Database and uploaded files use named volumes.
+The current Dockerfile compiles assets with Node 22 and runs PHP 8.3 with Apache. Compose pulls the application image from GHCR and runs Caddy for HTTPS. MySQL is an existing external service, reachable as db on the external myapp_network network. This repository does not provision that database, an SSR service, a queue worker, or a scheduler. The workspace uses ordinary HTTPS requests and adds no containers.
 
-1. Back up your local .env outside the checkout. On the production host, copy .env.production.example to .env.
-2. Set unique DB_PASSWORD, MYSQL_ROOT_PASSWORD and APP_KEY secrets. Generate a key with php artisan key:generate --show on a trusted installation. Never commit populated credentials.
-3. Set APP_URL=https://joshfullstackdev.space and the actual trusted proxy CIDRs.
-4. Build and initialize:
+1. Preserve the existing production environment, database, APP_KEY, and storage. For a new installation, use .env.production.example as a reference and align its legacy defaults with compose.yaml. Configure APP_ENV=production, APP_DEBUG=false, APP_KEY, DB_DATABASE, DB_USERNAME, DB_PASSWORD, and the actual TRUSTED_PROXIES CIDRs. The Compose service supplies DB_HOST=db and disables SSR. Never regenerate an existing encryption key.
+2. Ensure the existing MySQL service belongs to myapp_network with the db network alias. Keep its credentials and backup lifecycle outside this Compose file.
+3. After reviewing and publishing the intended image through the existing GitHub Actions workflow, a server operator can update it:
 
-    docker compose build
-    docker compose up -d database ssr
-    docker compose run --rm app php artisan migrate --force
-    docker compose run --rm app php artisan db:seed --force
-    docker compose run --rm app php artisan portfolio:admin joshuafirme1@gmail.com
-    docker compose up -d
+    docker compose pull app
+    docker compose up -d app caddy
+    docker compose exec app php artisan migrate --force
+    docker compose exec app php artisan config:cache
 
-5. Put a TLS reverse proxy in front of Nginx at 127.0.0.1:8080. Preserve Host and forward X-Forwarded-Proto: https. Configure DNS and TLS for the target domain. Secure cookies are enabled in production.
-6. Check /up, original homepage HTML, /sitemap.xml, a real file download, contact submission and /admin. Inspect container health and docker compose logs --tail=100.
+4. Only for a new installation, seed the verified portfolio content and create the initial administrator interactively:
 
-For Coolify, deploy Compose, inject secrets and attach the domain to the web service at container port 80. Coolify's proxy should join the service network; host port publishing can be removed in the deployment copy. Set TRUSTED_PROXIES to its actual CIDRs. Do not expose ports 9000, 3306 or 13714.
+    docker compose exec app php artisan db:seed --force
+    docker compose exec app php artisan portfolio:admin joshuafirme1@gmail.com
 
-For later deployments: back up, build, run forward migrations and recreate services. Queue recreation reloads changed code. Run only one scheduler replica. Never run migrate:fresh in production. Startup does not automatically migrate or seed.
+5. Caddy owns ports 80 and 443 and forwards to app:80. Keep Apache private. Set TRUSTED_PROXIES to Caddy's actual address/CIDRs so Laravel accepts its HTTPS forwarding header. Do not trust arbitrary internet clients. If a platform supplies the TLS proxy instead, review that platform's networking and avoid competing public listeners.
+6. Verify /up, /admin, public navigation, media/CV downloads, contact submission, and /admin/workspace. Check docker compose logs --tail=100. Confirm the workspace API accepts HTTPS through the trusted proxy and refuses direct production HTTP.
 
-PHP runs as www-data; storage and bootstrap/cache are writable. Runtime logs go to stderr. Protect .env on the host. No payment credentials are needed by this portfolio.
+Do not run migrate:fresh or remove persistent volumes in production. Startup does not automatically migrate or seed. Automatic workspace archiving is optional and requires an existing host scheduler running Laravel schedule:run; it adds no permanent-deletion job. Configure a worker separately only if application jobs require one. This implementation does not push or deploy changes automatically.
 
 ## Persistence, backup and recovery
 
-Keep both database_data and application_storage volumes. Never run docker compose down -v on a live deployment.
+Preserve the external MySQL service and its data volume, plus this Compose application's app_storage, caddy_data and caddy_config volumes. Never run docker compose down -v on a live deployment.
 
-Back up MySQL using a scheduled authenticated mysqldump --single-transaction operation, with a protected MySQL option file or platform secret injection. Do not put passwords in command history. Store dumps outside application volumes. Snapshot application_storage using the platform's volume backup feature. Retain the exact deployed source/image revision and an encrypted secret backup, especially APP_KEY. Contact inquiries are private.
+Back up MySQL using a scheduled authenticated mysqldump --single-transaction operation, with a protected MySQL option file or platform secret injection. Do not put passwords in command history. Store dumps outside application volumes. Snapshot app_storage using the platform's volume backup feature. Retain the exact deployed source/image revision and an encrypted secret backup, especially APP_KEY. Contact inquiries are private.
 
 For a consistent backup, enable maintenance and stop queue/scheduler while capturing the database and file snapshots, then resume. Encrypt backups, restrict access, define retention and rehearse restores to an isolated environment.
 
@@ -97,3 +95,23 @@ Recovery: provision fresh volumes, restore SQL and storage, restore the original
 ## Operational limits
 
 Production deployment, DNS and HTTPS require your hosting account and secrets. Docker must be installed on the deployment host. Analytics and outgoing notifications are optional and initially disabled. Review client-facing project copy and replace illustrations with approved screenshots when available.
+
+
+## Private Developer Workspace
+
+The private module lives at /admin/workspace and reuses the existing administrator login. It adds Dev Projects, approved Codex conversation archives, a knowledge base, reviewed handoffs, lightweight list/Kanban tasks, device pairing/grants, sync logs, and privacy settings. Public portfolio projects and routes are separate.
+
+Run the additive migrations after deploying the updated image:
+
+    docker compose exec app php artisan migrate --force
+    docker compose exec app php artisan config:cache
+
+New projects start with synchronization disabled. Pair each Windows computer separately and assign explicit project grants. No source files or undocumented Codex state are synchronized. Source code remains in Git. The standalone connector requires Node.js 22+ and uses built-in Node functionality plus Windows DPAPI; no new Composer or npm dependency is required.
+
+    node resources/workspace-connector/cli.mjs compatibility
+    node resources/workspace-connector/cli.mjs setup
+    node resources/workspace-connector/cli.mjs configure
+    node resources/workspace-connector/cli.mjs preview
+    node resources/workspace-connector/cli.mjs sync
+
+See [connector setup, security, limitations, tests, backup and recovery](resources/workspace-connector/README.md) and [the API contract](resources/workspace-connector/openapi.json). Preserve APP_KEY alongside secure database backups. Automatic retention only archives reversibly when explicitly enabled; permanent deletion requires an administrator action. No production deployment or remote command execution is performed by this module.

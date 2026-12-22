@@ -1,6 +1,7 @@
 services:
   app:
-    build: .
+    image: ghcr.io/joshuafirme/joshfullstackdev:latest
+    pull_policy: always
     restart: unless-stopped
     environment:
       APP_NAME: "Josh Full Stack Dev"
@@ -9,12 +10,17 @@ services:
       APP_URL: https://joshfullstackdev.space
       APP_KEY: ${APP_KEY}
       LOG_CHANNEL: stderr
+
       DB_CONNECTION: mysql
       DB_HOST: db
       DB_PORT: 3306
       DB_DATABASE: myapp_db
       DB_USERNAME: myapp_user
       DB_PASSWORD: ${DB_PASSWORD}
+
+      INERTIA_SSR_ENABLED: "false"
+      INERTIA_SSR_THROW_ON_ERROR: "false"
+
     volumes:
       - app_storage:/var/www/html/storage/app
     networks:

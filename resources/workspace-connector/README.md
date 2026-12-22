@@ -17,7 +17,11 @@ Production API requests require HTTPS as detected by Laravel. Keep Caddy as the 
 
     node resources/workspace-connector/cli.mjs compatibility
 
-Compatibility generates the installed CLI's public JSON schema into the connector's own configuration folder. It does not inspect Codex internal files. The local implementation was checked against codex-cli 0.146.1: thread/list and thread/read with includeTurns are present; the paginated thread/turns/list and thread/items/list methods are absent. The adapter supports newer paginated methods when the server exposes them and falls back to documented legacy reads on unsupported-method responses.
+Compatibility generates the installed CLI's public JSON schema into the connector's own configuration folder. It does not inspect Codex internal files. Schema generation requests --experimental when supported, then falls back to the stable schema command on older versions. The connector was checked against codex-cli 0.146.1: thread/turns/list and thread/items/list exist on its experimental surface and require capabilities.experimentalApi=true. A stable-only schema omits them, so their absence there does not establish that the installed server cannot paginate.
+
+The read-only connector opts into that capability and uses thread/list metadata plus paginated turns/items before legacy thread/read(includeTurns=true). It does not resume conversations. Cached list metadata can be reused even when a metadata read fails. Older servers or legacy history stores that reject pagination use the documented legacy read. Missing, inaccessible, ephemeral, or empty conversations are reported and excluded; other selected threads can continue to sanitized preview. Error messages identify the method and metadata/history stage and remove known secrets, paths, IDs, quoted payloads, and extra lines.
+
+On 0.146.1, the previous failure was the legacy history fallback: pagination rejected the disabled experimental capability, then thread/read(includeTurns=true) rejected paginated history. Updating the connector fixes this negotiation; it does not require changing saved history.
 
 The CLI and IDE may expose different histories. No shared storage layout is assumed. To explicitly opt into a live read-only visibility check:
 
@@ -136,13 +140,21 @@ Back up MySQL and preserve APP_KEY securely and separately. Existing private sto
 
 ## Tests and contract
 
-    node --test resources/workspace-connector/tests/connector.test.mjs tests/workspace-form.test.mjs
+    node --test resources/workspace-connector/tests/*.test.mjs tests/workspace-form.test.mjs
     php artisan test
     npm run build
     php vendor/bin/pint --dirty --format agent
     php artisan route:list --path=workspace
 
 Tests use synthetic development conversations and a mock App Server. They exercise legacy reads, paginated turns/items, tool exclusion, redaction, JSON imports, incremental batches, HTTPS enforcement, retry behavior, and Windows DPAPI. The actual installed Codex schema is inspected independently; real conversation discovery remains explicitly opt-in.
+
+To explicitly run the read-only integration against at most three threads matching your configured project paths in PowerShell:
+
+    $env:WORKSPACE_CODEX_INTEGRATION='1'
+    node --test resources/workspace-connector/tests/live-protocol.test.mjs
+    Remove-Item Env:WORKSPACE_CODEX_INTEGRATION
+
+This prints aggregate counts only and never approves, saves, uploads, resumes, or modifies conversation history. Ordinary test runs skip it. The synthetic preview-command test verifies that a failed selection does not prevent another selection reaching preview, and canceling approval saves no snapshot or upload.
 
 openapi.json records the versioned contract. examples/workspace-api.http contains rerunnable requests with placeholder secrets only. The Postman CLI is not installed here; contract and runtime evidence are local OpenAPI, Laravel feature tests, and Node mock/transport tests. No Postman workspace or external mock service is published.
 

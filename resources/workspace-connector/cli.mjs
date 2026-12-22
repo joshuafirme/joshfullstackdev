@@ -7,7 +7,7 @@ import { resolve, basename, join } from "node:path";
 import { platform, release, hostname } from "node:os";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { AppServer } from "./protocol.mjs";
+import { AppServer, readSelectedConversations } from "./protocol.mjs";
 import {
     redact,
     digest,
@@ -122,8 +122,8 @@ async function pickProject() {
         throw Error("This project/device grant is disabled on the server.");
     return { id: Number(id), mapping: config.projects[id], remote };
 }
-async function server(fn) {
-    const rpc = new AppServer({ executable: executable() });
+async function server(fn, redactionTerms = []) {
+    const rpc = new AppServer({ executable: executable(), redactionTerms });
     try {
         await rpc.initialize();
         return await fn(rpc);
@@ -214,16 +214,34 @@ async function approvePreview(manual = false) {
                 .filter(Boolean);
             if (!ids.length || ids.some((id) => !all.some((t) => t.id === id)))
                 throw Error("Choose only listed thread IDs.");
-            const rows = [];
-            for (const threadId of new Set(ids))
-                rows.push(
-                    normalizeConversation(
-                        await rpc.conversation(threadId),
-                        remote.redaction_terms,
-                    ),
+            const selected = [...new Set(ids)].map((threadId) =>
+                all.find((thread) => thread.id === threadId),
+            );
+            const { conversations: readable, failures } =
+                await readSelectedConversations(
+                    rpc,
+                    selected,
+                    remote.redaction_terms,
                 );
-            return rows;
-        });
+            for (const failure of failures)
+                console.warn(
+                    "Skipped thread " +
+                        failure.threadId +
+                        ": " +
+                        failure.message,
+                );
+            if (!readable.length)
+                throw Error(
+                    "None of the selected conversations have accessible saved text. Use a reviewed manual JSON import if needed. Nothing was approved or uploaded.",
+                );
+            console.log(
+                readable.length +
+                    " selected conversation(s) ready for sanitized preview; " +
+                    failures.length +
+                    " skipped. Skipped conversations are excluded from approval.",
+            );
+            return readable;
+        }, remote.redaction_terms);
     }
     const checkpoint = config.checkpoints[id] || {};
     const changed = conversations
@@ -339,9 +357,15 @@ async function main() {
         console.log(version());
         const output = join(root, "protocol-schema");
         await mkdir(output, { recursive: true });
-        const r = spawnSync(
+        let r = spawnSync(
             executable(),
-            ["app-server", "generate-json-schema", "--out", output],
+            [
+                "app-server",
+                "generate-json-schema",
+                "--experimental",
+                "--out",
+                output,
+            ],
             {
                 encoding: "utf8",
                 windowsHide: true,
@@ -349,6 +373,18 @@ async function main() {
                 maxBuffer: 1024 * 1024,
             },
         );
+        if (r.status !== 0) {
+            r = spawnSync(
+                executable(),
+                ["app-server", "generate-json-schema", "--out", output],
+                {
+                    encoding: "utf8",
+                    windowsHide: true,
+                    timeout: 30000,
+                    maxBuffer: 1024 * 1024,
+                },
+            );
+        }
         if (r.status !== 0)
             throw Error(
                 "Protocol schema generation is not supported. Use explicit manual JSON import.",
@@ -372,7 +408,13 @@ async function main() {
             "thread/turns/list",
             "thread/items/list",
         ].filter((x) => methods.includes(x));
-        console.log("Supported read methods: " + supported.join(", "));
+        console.log(
+            "Schema read methods (including experimental when available): " +
+                supported.join(", "),
+        );
+        console.log(
+            "The read-only connector opts into experimentalApi for paginated history, with legacy fallback for older servers.",
+        );
         console.log(
             "Visibility is not inferred from storage paths. Run list and compare known CLI and IDE threads locally.",
         );

@@ -1,0 +1,52 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_NAME: "Josh Full Stack Dev"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: https://joshfullstackdev.space
+      APP_KEY: ${APP_KEY}
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: myapp_db
+      DB_USERNAME: myapp_user
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - app_storage:/var/www/html/storage/app
+    networks:
+      - web
+      - app_network
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command:
+      - caddy
+      - reverse-proxy
+      - --from
+      - joshfullstackdev.space
+      - --to
+      - app:80
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - web
+
+volumes:
+  app_storage:
+  caddy_data:
+  caddy_config:
+
+networks:
+  web:
+  app_network:
+    external: true
+    name: myapp_network

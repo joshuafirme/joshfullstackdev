@@ -55,7 +55,6 @@ function submit() {
                     v-model="form.name"
                     name="name"
                     autocomplete="name"
-                    placeholder="Alex Rivera"
                     required
                     maxlength="150"
                     :aria-invalid="!!form.errors.name"

@@ -18,13 +18,14 @@
     --text: #f1f5f9;
     --muted: #94a3b8;
     --line: #242b35;
+    --site-header-height: 100px;
 }
 * {
     box-sizing: border-box;
 }
 html {
     scroll-behavior: smooth;
-    scroll-padding-top: 100px;
+    scroll-padding-top: calc(var(--site-header-height) + 20px);
 }
 body {
     margin: 0;
@@ -276,11 +277,52 @@ svg {
 .skip-link:focus {
     top: 12px;
 }
+.public-shell {
+    padding-top: var(--site-header-height);
+}
 .site-header {
-    height: 100px;
+    height: var(--site-header-height);
     border-bottom: 1px solid var(--line);
-    position: relative;
-    z-index: 30;
+    position: fixed;
+    inset: 0 0 auto;
+    background: var(--bg);
+    z-index: 40;
+}
+.scroll-top {
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right));
+    bottom: max(20px, env(safe-area-inset-bottom));
+    z-index: 35;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: 0 4px 20px #0003;
+    transition:
+        background 0.2s,
+        color 0.2s,
+        border-color 0.2s;
+}
+.scroll-top:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+}
+.scroll-top-enter-active,
+.scroll-top-leave-active {
+    transition:
+        opacity 0.2s,
+        transform 0.2s;
+}
+.scroll-top-enter-from,
+.scroll-top-leave-to {
+    opacity: 0;
+    transform: translateY(8px);
 }
 .header-inner {
     height: 100%;
@@ -2252,8 +2294,8 @@ svg {
     .container {
         width: calc(100% - 48px);
     }
-    .site-header {
-        height: 82px;
+    :root {
+        --site-header-height: 82px;
     }
     .header-cv {
         display: none;
@@ -2457,14 +2499,11 @@ svg {
     }
 }
 @media (max-width: 640px) {
-    html {
-        scroll-padding-top: 30px;
-    }
     .container {
         width: calc(100% - 40px);
     }
-    .site-header {
-        height: 75px;
+    :root {
+        --site-header-height: 75px;
     }
     .desktop-nav {
         display: none;

@@ -6,7 +6,8 @@ const page = usePage(),
     profile = computed(() => page.props.profile),
     settings = computed(() => page.props.settings);
 const menu = ref(null),
-    menuButton = ref(null);
+    menuButton = ref(null),
+    showScrollTop = ref(false);
 const nav = [
     ["Home", "/"],
     ["About", "/#about"],
@@ -26,8 +27,21 @@ function closeMenu() {
     menu.value?.close();
     menuButton.value?.focus();
 }
+function updateScrollPosition() {
+    showScrollTop.value = window.scrollY > 400;
+}
+function scrollToTop() {
+    window.scrollTo({
+        top: 0,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth",
+    });
+}
 let observer;
 onMounted(() => {
+    updateScrollPosition();
+    window.addEventListener("scroll", updateScrollPosition, { passive: true });
     observer = new IntersectionObserver(
         (entries) =>
             entries.forEach((entry) => {
@@ -50,7 +64,10 @@ onMounted(() => {
         document.head.appendChild(script);
     }
 });
-onUnmounted(() => observer?.disconnect());
+onUnmounted(() => {
+    observer?.disconnect();
+    window.removeEventListener("scroll", updateScrollPosition);
+});
 </script>
 <template>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -129,8 +146,10 @@ onUnmounted(() => observer?.disconnect());
                         :key="label"
                         :href="url"
                         @click="closeMenu"
-                        >{{ label }}</Link
-                    ><a v-if="profile?.cv_id" href="/cv" @click="closeMenu"
+                        >{{ label }}</Link><a
+                        v-if="profile?.cv_id"
+                        href="/cv"
+                        @click="closeMenu"
                         >Download CV</a
                     >
                 </nav>
@@ -181,5 +200,17 @@ onUnmounted(() => observer?.disconnect());
                 </div>
             </div>
         </footer>
+        <Transition name="scroll-top">
+            <button
+                v-if="showScrollTop"
+                type="button"
+                class="scroll-top"
+                aria-label="Back to top"
+                title="Back to top"
+                @click="scrollToTop"
+            >
+                <Icon name="chevron-down" :size="22" class="rotate-180" />
+            </button>
+        </Transition>
     </div>
 </template>

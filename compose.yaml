@@ -5,8 +5,8 @@ services:
     restart: unless-stopped
     environment:
       APP_NAME: "Josh Full Stack Dev"
-      APP_ENV: production
-      APP_DEBUG: "false"
+      APP_ENV: ${APP_ENV}
+      APP_DEBUG: "${APP_DEBUG}"
       APP_URL: https://joshfullstackdev.space
       ASSET_URL: https://joshfullstackdev.space
       TRUSTED_PROXIES: ${TRUSTED_PROXIES}

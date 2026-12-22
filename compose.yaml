@@ -8,6 +8,9 @@ services:
       APP_ENV: production
       APP_DEBUG: "false"
       APP_URL: https://joshfullstackdev.space
+      ASSET_URL: https://joshfullstackdev.space
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES}
+      SESSION_SECURE_COOKIE: "true"
       APP_KEY: ${APP_KEY}
       LOG_CHANNEL: stderr
 

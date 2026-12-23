@@ -8,44 +8,47 @@ use App\Models\Workspace\Finance\FinancialImport;
 use App\Models\Workspace\Project;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use RuntimeException;
-use Symfony\Component\HttpFoundation\File\File;
 
 class WorkbookSeedImport
 {
-    public function __construct(private XlsxReader $reader, private WorkbookImport $importer, private Registry $registry, private Ledger $ledger, private Audit $audit, private WorkbookOpeningBalances $openings) {}
+    public function __construct(private WorkbookImport $importer, private Registry $registry, private Ledger $ledger, private Audit $audit, private WorkbookOpeningBalances $openings) {}
 
     /** @return array{review_id: int, existing: bool, created: array{clients: int, projects: int, contracts: int}, pending: int, opening: array{posted: int, pending: int}} */
-    public function importDrafts(string $path): array
+    public function importSnapshot(array $snapshot): array
     {
-        $resolved = realpath($path);
-        if (! $resolved || ! is_file($resolved) || ! is_readable($resolved) || strtolower(pathinfo($resolved, PATHINFO_EXTENSION)) !== 'xlsx') {
-            throw new RuntimeException('The configured private XLSX workbook is not readable.');
-        }
-        $normalized = strtolower(str_replace('\\', '/', $resolved));
-        $publicRoot = strtolower(str_replace('\\', '/', realpath(public_path()) ?: public_path()));
-        if (str_starts_with($normalized, rtrim($publicRoot, '/').'/')) {
-            throw new RuntimeException('The finance workbook must be stored outside the public directory.');
-        }
-        Validator::make(['file' => new File($resolved)], ['file' => 'required|file|max:8192|mimes:xlsx,zip'])->validate();
-        $hash = hash_file('sha256', $resolved);
+        $snapshot = Validator::make($snapshot, [
+            'version' => 'required|integer|in:1',
+            'source_sha256' => 'required|string|regex:/^[a-f0-9]{64}$/D',
+            'sheets' => 'required|array:Projects,Billing,Payments',
+            'sheets.Projects' => 'required|array|max:2030',
+            'sheets.Billing' => 'sometimes|array|max:2030',
+            'sheets.Payments' => 'sometimes|array|max:2030',
+            'sheets.*.*.number' => 'required|integer|min:1',
+            'sheets.*.*.cells' => 'required|array|max:50',
+            'sheets.*.*.cells.*.value' => 'present|string',
+            'sheets.*.*.cells.*.formula' => 'required|boolean',
+            'project_aliases' => 'present|array',
+            'project_aliases.*' => 'required|string|max:255',
+            'opening' => 'present|array:enabled,date,note,fully_paid',
+            'opening.enabled' => 'required|boolean',
+        ])->validate();
+        $hash = $snapshot['source_sha256'];
+        $sheets = $snapshot['sheets'];
+        $opening = $snapshot['opening'];
+        $aliases = $snapshot['project_aliases'];
         $existing = FinancialImport::where('file_hash', $hash)->first();
         if ($existing) {
-            return $this->result($existing, true);
-        }
-        $sheets = $this->reader->read($resolved);
-        if (! hash_equals($hash, hash_file('sha256', $resolved))) {
-            throw new RuntimeException('The workbook changed while being read. Retry with an unchanged file.');
+            return $this->result($existing, true, $opening);
         }
         $mapping = $this->importer->mapping($sheets);
         $rows = $this->importer->stage($sheets, $mapping);
 
-        return DB::transaction(function () use ($resolved, $hash, $sheets, $mapping, $rows): array {
-            $import = FinancialImport::firstOrCreate(['file_hash' => $hash], ['status' => 'review', 'user_id' => auth()->id(), 'details' => ['name' => basename($resolved), 'sheets' => $sheets, 'mapping' => $mapping, 'rows' => $rows]]);
+        return DB::transaction(function () use ($hash, $sheets, $mapping, $rows, $opening, $aliases): array {
+            $import = FinancialImport::firstOrCreate(['file_hash' => $hash], ['status' => 'review', 'user_id' => auth()->id(), 'details' => ['name' => 'Private finance seed snapshot', 'sheets' => $sheets, 'mapping' => $mapping, 'rows' => $rows]]);
             $new = $import->wasRecentlyCreated;
             $import = FinancialImport::whereKey($import->id)->lockForUpdate()->firstOrFail();
             if (! $new) {
-                return $this->result($import, true);
+                return $this->result($import, true, $opening);
             }
             $created = ['clients' => 0, 'projects' => 0, 'contracts' => 0];
             $projects = Project::all();
@@ -71,7 +74,7 @@ class WorkbookSeedImport
                     $client = $this->ledger->save('clients', ['name' => $row['client_name'], 'status' => 'active', 'details' => []]);
                     $created['clients']++;
                 }
-                $name = $this->projectName($row['project_name']);
+                $name = $this->projectName($row['project_name'], $aliases);
                 $project = $projects->first(fn (Project $candidate) => Money::key($candidate->name) === Money::key($name));
                 if (! $project) {
                     $project = Project::create(['name' => $name, 'status' => 'active', 'priority' => 'normal', 'sync_enabled' => false, 'details' => ['storage_authorized' => false]]);
@@ -98,13 +101,13 @@ class WorkbookSeedImport
             $import->refresh();
             $this->audit->record('workbook_seeded', $import, [], 'Private workbook seeding completed; unresolved source rows remain in review.');
 
-            return $this->result($import, false, $created);
+            return $this->result($import, false, $opening, $created);
         }, 3);
     }
 
-    private function projectName(string $source): string
+    private function projectName(string $source, array $aliases): string
     {
-        foreach (config('finance.seed_project_aliases', []) as $alias => $name) {
+        foreach ($aliases as $alias => $name) {
             if (preg_match('/(?<![a-z0-9])'.preg_quote($alias, '/').'(?![a-z0-9])/i', $source)) {
                 return $name;
             }
@@ -113,9 +116,9 @@ class WorkbookSeedImport
         return $source;
     }
 
-    private function result(FinancialImport $import, bool $existing, array $created = ['clients' => 0, 'projects' => 0, 'contracts' => 0]): array
+    private function result(FinancialImport $import, bool $existing, array $openingSettings, array $created = ['clients' => 0, 'projects' => 0, 'contracts' => 0]): array
     {
-        $opening = $this->openings->apply($import);
+        $opening = $this->openings->apply($import, $openingSettings);
 
         return ['opening' => $opening, 'review_id' => $import->id, 'existing' => $existing, 'created' => $created, 'pending' => collect($import->details['rows'] ?? [])->filter(fn ($row) => empty($row['imported_id']))->count()];
     }

@@ -7,6 +7,7 @@ use App\Models\Workspace\Finance\Contract;
 use App\Models\Workspace\Finance\FinancialImport;
 use App\Models\Workspace\Finance\Payment;
 use App\Models\Workspace\Project;
+use App\Services\Workspace\Finance\FinanceSeedSnapshot;
 use App\Services\Workspace\Finance\Ledger;
 use App\Services\Workspace\Finance\Summary;
 use App\Services\Workspace\Finance\WorkbookSeedImport;
@@ -17,16 +18,13 @@ use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
-use ZipArchive;
 
 class FinanceSeederTest extends TestCase
 {
-    private function source(): string
+    private function source(): array
     {
         Storage::fake('local');
-        Storage::disk('local')->put('source.xlsx', '');
-        $path = Storage::disk('local')->path('source.xlsx');
-        $sheets = [
+        $tables = [
             'Projects' => [
                 ['Project ID', 'Project / Phase', 'Client', 'Contract Value', 'Received', 'Project Status'],
                 ['SYN-FULL', 'Synthetic App phase 1', 'Synthetic Client', '500.00', '150.00', 'Completed'],
@@ -36,37 +34,33 @@ class FinanceSeederTest extends TestCase
             'Billing' => [['Billing ID', 'Project ID', 'Description', 'Amount Due'], ['SYN-ZERO', 'SYN-FULL', '', '0']],
             'Payments' => [['Payment ID', 'Billing ID', 'Amount Received', 'Date Received'], ['', 'SYN-ZERO', '100.00', '']],
         ];
-        $zip = new ZipArchive;
-        $zip->open($path, ZipArchive::OVERWRITE);
-        $book = '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>';
-        $rels = '<Relationships>';
-        foreach ($sheets as $name => $rows) {
-            $index = array_search($name, array_keys($sheets), true) + 1;
-            $book .= '<sheet name="'.$name.'" r:id="r'.$index.'"/>';
-            $rels .= '<Relationship Id="r'.$index.'" Target="worksheets/sheet'.$index.'.xml"/>';
-            $xml = '<worksheet><sheetData>';
-            foreach ($rows as $number => $values) {
-                $xml .= '<row r="'.($number + 1).'">';
+        $sheets = [];
+        foreach ($tables as $name => $rows) {
+            foreach ($rows as $index => $values) {
+                $cells = [];
                 foreach ($values as $column => $value) {
-                    $xml .= '<c r="'.chr(65 + $column).($number + 1).'" t="inlineStr"><is><t>'.htmlspecialchars($value, ENT_XML1).'</t></is></c>';
+                    $cells[chr(65 + $column)] = ['value' => $value, 'formula' => false];
                 }
-                $xml .= '</row>';
+                $sheets[$name][] = ['number' => $index + 1, 'cells' => $cells];
             }
-            $zip->addFromString('xl/worksheets/sheet'.$index.'.xml', $xml.'</sheetData></worksheet>');
         }
-        $zip->addFromString('xl/workbook.xml', $book.'</sheets></workbook>');
-        $zip->addFromString('xl/_rels/workbook.xml.rels', $rels.'</Relationships>');
-        $zip->addFromString('[Content_Types].xml', '<Types/>');
-        $zip->close();
-        config(['finance.seed_workbook' => $path, 'finance.seed_admin_id' => null, 'finance.seed_received_balances' => false, 'finance.seed_project_aliases' => ['Synthetic App' => 'Synthetic App']]);
+        $snapshot = ['version' => 1, 'source_sha256' => hash('sha256', 'synthetic-finance-source'), 'sheets' => $sheets, 'project_aliases' => ['Synthetic App' => 'Synthetic App'], 'opening' => ['enabled' => false]];
+        Storage::disk('local')->put('finance/seed.json', json_encode($snapshot, JSON_THROW_ON_ERROR));
 
-        return $path;
+        return $snapshot;
+    }
+
+    private function changeOpening(array $changes): void
+    {
+        $snapshot = app(FinanceSeedSnapshot::class)->load();
+        $snapshot['opening'] = [...$snapshot['opening'], ...$changes];
+        Storage::disk('local')->put('finance/seed.json', json_encode($snapshot, JSON_THROW_ON_ERROR));
     }
 
     private function enableBalances(): void
     {
         $this->travelTo('2026-12-23 12:00:00');
-        config(['finance.seed_received_balances' => true, 'finance.seed_opening_date' => '2026-12-23', 'finance.seed_verification_note' => 'Synthetic owner verified the received totals and confirmed the identified contract is fully paid.', 'finance.seed_fully_paid_references' => ['SYN-FULL']]);
+        $this->changeOpening(['enabled' => true, 'date' => '2026-12-23', 'note' => 'Synthetic owner verified the received totals and confirmed the identified contract is fully paid.', 'fully_paid' => ['SYN-FULL']]);
     }
 
     public function test_seeder_imports_private_reference_data_and_drafts_without_inventing_financial_history(): void
@@ -126,7 +120,7 @@ class FinanceSeederTest extends TestCase
 
     public function test_reseeding_existing_import_adds_only_missing_credit_and_preserves_review_edits(): void
     {
-        $path = $this->source();
+        $this->source();
         $admin = User::factory()->administrator()->create();
         $this->seed(FinanceSeeder::class);
         $contract = Contract::where('reference', 'SYN-FULL')->firstOrFail();
@@ -146,7 +140,7 @@ class FinanceSeederTest extends TestCase
         $this->assertSame('Synthetic saved review edit', $import->fresh()->details['rows'][3]['data']['details']['notes']);
         $this->assertSame('200.00', app(Summary::class)->build(['year' => 2026])['totals']['collections']);
         $this->assertSame(3, Payment::count());
-        $this->assertSame($path, config('finance.seed_workbook'));
+        $this->assertFileDoesNotExist(Storage::disk('local')->path('source.xlsx'));
     }
 
     public function test_reruns_do_not_duplicate_or_regenerate_a_voided_opening_balance(): void
@@ -173,7 +167,7 @@ class FinanceSeederTest extends TestCase
 
     public static function invalidVerification(): array
     {
-        return ['missing snapshot' => ['finance.seed_opening_date', null], 'future snapshot' => ['finance.seed_opening_date', '2026-12-24'], 'invalid date' => ['finance.seed_opening_date', '2026-02-30'], 'missing authorization' => ['finance.seed_verification_note', ''], 'unknown full-paid reference' => ['finance.seed_fully_paid_references', ['SYN-NOT-IN-SOURCE']]];
+        return ['missing snapshot' => ['date', null], 'future snapshot' => ['date', '2026-12-24'], 'invalid date' => ['date', '2026-02-30'], 'missing authorization' => ['note', ''], 'unknown full-paid reference' => ['fully_paid', ['SYN-NOT-IN-SOURCE']]];
     }
 
     #[DataProvider('invalidVerification')]
@@ -182,7 +176,7 @@ class FinanceSeederTest extends TestCase
         $this->source();
         User::factory()->administrator()->create();
         $this->enableBalances();
-        config([$key => $value]);
+        $this->changeOpening([$key => $value]);
 
         try {
             $this->seed(FinanceSeeder::class);
@@ -232,17 +226,70 @@ class FinanceSeederTest extends TestCase
     {
         $path = $this->source();
         $this->actingAs(User::factory()->administrator()->create());
-        app(WorkbookSeedImport::class)->importDrafts($path);
+        app(WorkbookSeedImport::class)->importSnapshot(app(FinanceSeedSnapshot::class)->load());
         Contract::where('reference', 'SYN-FULL')->firstOrFail()->update(['amount' => '750.00']);
         Contract::where('reference', 'SYN-PART')->firstOrFail()->update(['status' => 'cancelled']);
         $this->enableBalances();
 
-        $result = app(WorkbookSeedImport::class)->importDrafts($path);
+        $result = app(WorkbookSeedImport::class)->importSnapshot(app(FinanceSeedSnapshot::class)->load());
 
         $this->assertSame(['posted' => 0, 'pending' => 2], $result['opening']);
         $this->assertDatabaseCount('workspace_payments', 0);
         $this->assertSame('750.00', Contract::where('reference', 'SYN-FULL')->firstOrFail()->amount);
         $this->assertSame('cancelled', Contract::where('reference', 'SYN-PART')->value('status'));
+    }
+
+    public function test_seeding_needs_no_workbook_or_finance_configuration_and_selects_an_existing_admin(): void
+    {
+        $this->source();
+        $first = User::factory()->administrator()->create();
+        $second = User::factory()->administrator()->create();
+        $this->actingAs($second);
+        $this->enableBalances();
+        config(['finance' => null]);
+
+        $this->artisan('db:seed', ['--class' => FinanceSeeder::class, '--no-interaction' => true])->assertSuccessful();
+
+        $this->assertDatabaseCount('workspace_payments', 2);
+        $this->assertSame([$first->id], Payment::pluck('recorded_by')->unique()->values()->all());
+        $this->assertAuthenticatedAs($second);
+        $this->assertFileDoesNotExist(Storage::disk('local')->path('source.xlsx'));
+    }
+
+    public function test_missing_private_snapshot_has_an_actionable_error_without_requesting_environment_variables(): void
+    {
+        Storage::fake('local');
+        User::factory()->administrator()->create();
+
+        try {
+            $this->seed(FinanceSeeder::class);
+            $this->fail('A private seed source is required.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('storage/app/private/finance/seed.json', $exception->getMessage());
+            $this->assertStringNotContainsString('FINANCE_SEED_', $exception->getMessage());
+        }
+
+        $this->assertDatabaseCount('workspace_financial_imports', 0);
+        $this->assertDatabaseCount('workspace_payments', 0);
+    }
+
+    public function test_unsupported_snapshot_is_rejected_without_creating_partial_records(): void
+    {
+        $snapshot = $this->source();
+        User::factory()->administrator()->create();
+        $snapshot['version'] = 99;
+        Storage::disk('local')->put('finance/seed.json', json_encode($snapshot, JSON_THROW_ON_ERROR));
+
+        try {
+            $this->seed(FinanceSeeder::class);
+            $this->fail('Unknown versions cannot be imported.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('version', $exception->getMessage());
+            $this->assertStringNotContainsString('Synthetic', $exception->getMessage());
+        }
+
+        $this->assertDatabaseCount('workspace_contracts', 0);
+        $this->assertDatabaseCount('workspace_financial_imports', 0);
     }
 
     public function test_historical_approval_needs_an_explicit_flag_valid_date_and_evidence(): void

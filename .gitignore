@@ -32,3 +32,6 @@ Thumbs.db
 
 # Private connector-owned encrypted state
 *.dpapi
+
+# Private finance seed snapshot and supporting documents
+/storage/app/private/finance/

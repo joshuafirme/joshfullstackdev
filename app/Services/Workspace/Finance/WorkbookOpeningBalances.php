@@ -15,15 +15,15 @@ class WorkbookOpeningBalances
     public function __construct(private Ledger $ledger, private Registry $registry, private Audit $audit) {}
 
     /** @return array{posted: int, pending: int} */
-    public function apply(FinancialImport $import): array
+    public function apply(FinancialImport $import, array $authorization): array
     {
-        if (! filter_var(config('finance.seed_received_balances'), FILTER_VALIDATE_BOOL)) {
+        if (! ($authorization['enabled'] ?? false)) {
             return ['posted' => 0, 'pending' => 0];
         }
         $settings = Validator::make([
-            'date' => config('finance.seed_opening_date'),
-            'note' => config('finance.seed_verification_note'),
-            'fully_paid' => config('finance.seed_fully_paid_references', []),
+            'date' => $authorization['date'] ?? null,
+            'note' => $authorization['note'] ?? null,
+            'fully_paid' => $authorization['fully_paid'] ?? [],
         ], ['date' => 'required|date_format:Y-m-d|before_or_equal:today', 'note' => 'required|string|min:10|max:4000', 'fully_paid' => 'array', 'fully_paid.*' => 'required|string|max:100|distinct'])->validate();
 
         return DB::transaction(function () use ($import, $settings): array {

@@ -10,3 +10,6 @@ bootstrap/cache/*.php
 /tmp
 .codex
 *.dpapi
+
+# Private finance seed snapshot and supporting documents
+/storage/app/private/finance/

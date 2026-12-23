@@ -37,11 +37,13 @@ export function initialize(definition, record = {}, prefill = {}) {
     const data = { details: {} };
     for (const [name, field] of Object.entries(definition.fields)) {
         const fallback =
-            field[1] === "select"
-                ? field[2][0]
-                : field[1] === "money"
-                  ? "0.00"
-                  : "";
+            field[1] === "checkbox"
+                ? false
+                : field[1] === "select"
+                  ? field[2][0]
+                  : field[1] === "money"
+                    ? "0.00"
+                    : "";
         set(data, name, get(record, name) ?? get(prefill, name) ?? fallback);
     }
     if (prefill.idempotency_key) data.idempotency_key = prefill.idempotency_key;

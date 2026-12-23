@@ -24,6 +24,26 @@ class Ledger
         return Money::minor($contract->amount) + Money::minor($contract->adjustment_amount);
     }
 
+    private function historicalApproval(array $details, string $asOf): bool
+    {
+        $date = $details['historical_approval_as_of'] ?? '';
+        $parsed = is_string($date) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $date) : false;
+
+        return filter_var($details['historical_approval_verified'] ?? false, FILTER_VALIDATE_BOOL)
+            && mb_strlen(trim($details['historical_approval_note'] ?? '')) >= 10
+            && is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1
+            && $parsed !== false && $parsed->format('Y-m-d') === $date
+            && $date <= $asOf;
+    }
+
+    public function approved(Contract $contract, ?string $asOf = null): bool
+    {
+        $asOf ??= now()->toDateString();
+
+        return in_array($contract->status, Registry::APPROVED, true)
+            && ($contract->approval_date ? $contract->approval_date->toDateString() <= $asOf : $this->historicalApproval($contract->details ?? [], $asOf));
+    }
+
     public function save(string $resource, array $data, ?Model $record = null): Model
     {
         return DB::transaction(function () use ($resource, $data, $record): Model {
@@ -43,8 +63,8 @@ class Ledger
                         $this->reject('project_id', 'Contracts with financial activity cannot be moved to another client or project.');
                     }
                 }
-                if (in_array($data['status'], Registry::APPROVED, true) && empty($data['approval_date'])) {
-                    $this->reject('approval_date', 'Enter the verified approval date before counting this contract as approved.');
+                if (in_array($data['status'], Registry::APPROVED, true) && empty($data['approval_date']) && ! $this->historicalApproval($data['details'], now()->toDateString())) {
+                    $this->reject('approval_date', 'Enter the verified approval date, or explicitly verify the historical contract with an as-of date and authorization note.');
                 }
                 $value = Money::minor($data['amount']) + Money::minor($data['adjustment_amount']);
                 if ($value <= 0) {
@@ -73,7 +93,7 @@ class Ledger
                 if ($amount <= 0) {
                     $this->reject('amount', 'A billing must have a positive fixed amount or percentage.');
                 }
-                if ($data['status'] === 'issued' && (! in_array($contract->status, Registry::APPROVED, true) || ! $contract->approval_date || empty($data['billing_date']))) {
+                if ($data['status'] === 'issued' && (! $this->approved($contract) || empty($data['billing_date']))) {
                     $this->reject('status', 'Issue billing only against an approved contract and provide a billing date.');
                 }
                 if (! empty($data['billing_date']) && ! empty($data['due_date']) && $data['due_date'] < $data['billing_date']) {
@@ -135,7 +155,7 @@ class Ledger
 
                 return $existing;
             }
-            if (! in_array($contract->status, Registry::APPROVED, true) || ! $contract->approval_date || $contract->approval_date->toDateString() > now()->toDateString()) {
+            if (! $this->approved($contract)) {
                 $this->reject('contract_id', 'Payments require a verified approved contract.');
             }
             if (Money::minor($data['amount']) <= 0) {
@@ -237,7 +257,7 @@ class Ledger
         $payments = $contract->payments->filter(fn ($payment) => $payment->status === 'confirmed' && $payment->received_date->toDateString() <= $asOf);
         $cash = $payments->where('kind', 'receipt')->sum(fn ($row) => Money::minor($row->amount));
         $opening = $payments->where('kind', 'opening_balance')->sum(fn ($row) => Money::minor($row->amount));
-        $approved = in_array($contract->status, Registry::APPROVED, true) && $contract->approval_date && $contract->approval_date->toDateString() <= $asOf;
+        $approved = $this->approved($contract, $asOf);
         $billings = $contract->billings->filter(fn ($row) => $row->status !== 'cancelled' && (! $row->billing_date || $row->billing_date->toDateString() <= $asOf));
         $issued = $billings->where('status', 'issued');
         $outstanding = 0;
@@ -254,6 +274,6 @@ class Ledger
         $value = $this->value($contract);
         $credits = $cash + $opening;
 
-        return ['approved' => $approved, 'value_minor' => $value, 'cash_minor' => $cash, 'opening_minor' => $opening, 'credits_minor' => $credits, 'remaining_minor' => $approved ? max(0, $value - $credits) : 0, 'overpayment_minor' => max(0, $credits - $value), 'unallocated_minor' => max(0, $credits - $allocated), 'scheduled_minor' => $billings->sum(fn ($b) => Money::minor($b->amount)), 'issued_minor' => $issued->sum(fn ($b) => Money::minor($b->amount)), 'planned_minor' => $billings->where('status', 'planned')->sum(fn ($b) => Money::minor($b->amount)), 'outstanding_minor' => $approved ? $outstanding : 0, 'overdue_minor' => $approved ? $overdue : 0, 'percentage' => Money::rate($credits, $value)];
+        return ['approved' => $approved, 'value_minor' => $value, 'cash_minor' => $cash, 'opening_minor' => $opening, 'credits_minor' => $credits, 'remaining_minor' => $approved ? max(0, $value - $credits) : 0, 'overpayment_minor' => max(0, $credits - $value), 'unallocated_minor' => max(0, $credits - $allocated), 'scheduled_minor' => $billings->sum(fn ($b) => Money::minor($b->amount)), 'issued_minor' => $issued->sum(fn ($b) => Money::minor($b->amount)), 'planned_minor' => $billings->where('status', 'planned')->sum(fn ($b) => Money::minor($b->amount)), 'outstanding_minor' => $approved ? $outstanding : 0, 'overdue_minor' => $approved ? $overdue : 0, 'settlement' => $value > 0 && $credits >= $value ? 'paid' : ($credits > 0 ? 'partially_paid' : 'unpaid'), 'percentage' => Money::rate($credits, $value)];
     }
 }

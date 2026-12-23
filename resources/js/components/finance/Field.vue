@@ -4,7 +4,7 @@ import { label } from "./format.mjs";
 const props = defineProps({
     name: String,
     field: Array,
-    modelValue: [String, Number],
+    modelValue: [String, Number, Boolean],
     options: Object,
     contractId: [String, Number],
     prefix: { type: String, default: "finance" },
@@ -36,8 +36,17 @@ const values = computed(() => {
     <div class="field" :class="{ 'md:col-span-2': field[1] === 'textarea' }">
         <label :for="id" class="block mb-2 text-sm text-muted">{{
             field[0]
-        }}</label><textarea
-            v-if="field[1] === 'textarea'"
+        }}</label><input
+            v-if="field[1] === 'checkbox'"
+            :id="id"
+            type="checkbox"
+            class="h-4! w-4! accent-teal-400"
+            :checked="!!modelValue"
+            :aria-invalid="!!error"
+            :aria-describedby="error ? id + '-error' : undefined"
+            @change="emit('update:modelValue', $event.target.checked)"
+        /><textarea
+            v-else-if="field[1] === 'textarea'"
             :id="id"
             rows="4"
             :value="modelValue"

@@ -28,6 +28,7 @@ function destroy() {
 }
 function fieldValue(name, field) {
     const value = get(props.record, name);
+    if (field[1] === "checkbox") return value ? "Verified" : "Not verified";
     if (["money", "percentage"].includes(field[1]))
         return field[1] === "money" ? money(value) : value;
     if (name === "client_id") return props.record.client?.name;

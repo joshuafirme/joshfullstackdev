@@ -62,8 +62,9 @@ function save() {
         >
         <p class="workspace-notice mb-6" v-if="resource === 'contracts'">
             Only Approved, In Progress, and Completed contracts with verified
-            approval dates count as receivables. Completed does not mean paid.
-            Additional contract value requires an authorization note.
+            approval dates or explicit historical verification count as
+            receivables. Completed does not mean paid. Additional contract value
+            requires an authorization note.
         </p>
         <p class="workspace-notice mb-6" v-if="resource === 'billings'">
             Planned schedules do not create issued receivables. Percentages are

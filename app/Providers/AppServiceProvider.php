@@ -5,10 +5,18 @@ namespace App\Providers;
 use App\Models\User;
 use App\Models\Workspace\Conversation;
 use App\Models\Workspace\Device;
+use App\Models\Workspace\Finance\Billing;
+use App\Models\Workspace\Finance\Client;
+use App\Models\Workspace\Finance\Contract;
+use App\Models\Workspace\Finance\FinancialAuditLog;
+use App\Models\Workspace\Finance\FinancialDocument;
+use App\Models\Workspace\Finance\FinancialImport;
+use App\Models\Workspace\Finance\Payment;
 use App\Models\Workspace\Handoff;
 use App\Models\Workspace\KnowledgeEntry;
 use App\Models\Workspace\Project;
 use App\Models\Workspace\Task;
+use App\Policies\FinancePolicy;
 use App\Policies\WorkspacePolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +38,10 @@ class AppServiceProvider extends ServiceProvider
             URL::forceHttps();
         }
         Model::preventLazyLoading(! app()->isProduction());
+        Gate::define('manage-finance', fn (User $user) => $user->is_admin);
+        foreach ([Client::class, Contract::class, Billing::class, Payment::class, FinancialDocument::class, FinancialImport::class, FinancialAuditLog::class] as $model) {
+            Gate::policy($model, FinancePolicy::class);
+        }
         Gate::define('manage-workspace', fn (User $user) => $user->is_admin);
         foreach ([Project::class, Conversation::class, Device::class, Task::class, KnowledgeEntry::class, Handoff::class] as $model) {
             Gate::policy($model, WorkspacePolicy::class);

@@ -115,3 +115,55 @@ New projects start with synchronization disabled. Pair each Windows computer sep
     node resources/workspace-connector/cli.mjs sync
 
 See [connector setup, security, limitations, tests, backup and recovery](resources/workspace-connector/README.md) and [the API contract](resources/workspace-connector/openapi.json). Preserve APP_KEY alongside secure database backups. Automatic retention only archives reversibly when explicitly enabled; permanent deletion requires an administrator action. No production deployment or remote command execution is performed by this module.
+
+## Private Finance Management
+
+The finance module is available under **Finance Management** in the admin sidebar at `/admin/workspace/finance`. It reuses administrator authentication and existing workspace projects. Its sidebar group expands or collapses independently of Developer Workspace. Financial records are excluded from connector payloads, public portfolio props, public media, and analytics. Navigation across the public/admin boundary loads a fresh document to clear public analytics scripts.
+
+Run the additive migration locally after updating the code, then build the assets:
+
+    php artisan migrate
+    npm run build
+
+For an operator-managed production update, run these commands from the directory containing compose.yaml (or supply its absolute path with docker compose -f):
+
+    docker compose exec app php artisan migrate --force
+    docker compose exec app php artisan config:cache
+
+The migration creates workspace_clients, workspace_contracts, workspace_billings, workspace_payments, workspace_payment_allocations, workspace_financial_audit_logs, workspace_financial_imports, workspace_financial_documents, and workspace_financial_settings. Existing tables and records are preserved. No finance seeder imports real client records or payments. Start with an empty ledger or explicitly review a workbook. No dependencies or containers were added. PHP BCMath, ZIP, and SimpleXML are required and available in the existing PHP image.
+
+### Recording financial activity
+
+1. Create a client and select an existing workspace project when creating a contract. A project supports multiple contracts, phases, enhancements, or maintenance agreements. Draft and Proposed contracts do not count as receivables. Approved, In Progress, and Completed require a verified approval date. Rejected and Cancelled are excluded. Completion never establishes payment.
+2. Create fixed or percentage billing milestones. Planned schedules are reported separately from Issued billing. Scheduled amounts cannot exceed the authorized contract value. To increase that value, edit the authorized adjustment and record its authorization reason. Invoice references and supporting documents are optional; unknown dates remain blank.
+3. Record actual money already received under Collections. Supply a unique reference, verified received date, amount, and method. A receipt can remain unallocated or be allocated across issued billings in the same contract. The ledger counts the receipt once. Billing settlement derives from allocations; overdue status is independent. Overpayments and unallocated credits are displayed separately.
+4. Reconcile allocations with a reason. Confirmed receipt details are immutable. For an erroneous receipt, provide a reason and void it, then use **Record corrected payment** to link a replacement. Original details, allocations, recorder, and audit history remain available. Clients with contracts and financial project history cannot be deleted; archive or deactivate them. Only unused drafts/proposals and planned billing can be deleted.
+5. Enter verified historical opening balances explicitly using Entry type **opening balance**, the verified as-of date, and an authorization note. An opening balance reduces contract balance but is never reported as cash received. Workbook discrepancies never create opening balances automatically.
+
+Dashboard filters cover year/date/client/project/contract. Backend totals drive monthly actual versus scheduled collections, monthly and annual trends, client collections, contract comparisons, project progress, recent receipts, quotations, and changes. Cash metrics cover the selected period; balances include confirmed credits through the displayed as-of date. Reports use current contract terms, lifecycle, billing status, and void decisions; this is not an event-sourced accounting close or tax ledger. List date filters use proposal dates for contracts, billing dates for billing, and received dates for payments. Private encrypted text is searched after database scope filtering; this module targets a single administrator's project ledger.
+
+In-app reminder lead times default to 3, 7, and 14 days and can be changed on the dashboard. Upcoming and overdue billing link to their records. Maintenance reminders use entered maintenance billing dates. Automatic recurring invoice generation and outgoing email are not implemented.
+
+### Importing the payment tracker
+
+1. Open **Import Excel**, upload an XLSX workbook, and inspect its private staging review. Uploading never commits ledger records. Only Projects, Billing, and Payments sheets are read; Dashboard is ignored. Limits: 8 MB uploaded file, 40 MiB expanded archive, 50 columns, and 2,000 staged financial records. Macros, external links, unsafe XML, encrypted archives, and unsupported files are rejected. Formulas are never evaluated. Cached formula values are flagged for verification; formula-only template rows are ignored.
+2. Expand **Column mapping**, choose each sheet's header row, and map its source columns. Standard headers are detected where possible. Unmapped fields remain empty. Applying mapping replaces unimported review edits; mapping is locked after the first committed row.
+3. Inspect each staged row. Match an existing client/project or explicitly authorize creation by name. New workspace projects created during import have sync disabled. Contracts start as Draft; billing starts as Planned regardless of workbook lifecycle or paid markers. Verify and enter approval dates and issuance details before importing approved contracts or allocated receipts. Missing references, dates, methods, descriptions, and relationships require correction; they are never invented.
+4. Link billing to a contract reference in the workbook or select an existing contract. A payment may link through a billing reference, a contract reference, or a selected contract. A blank billing reference keeps it unallocated. Imported allocations must fit within issued billing balances; import larger receipts unallocated and reconcile them manually when appropriate.
+5. Review received-total discrepancies and zero-due entries marked paid. Compare original documents and verify missing historical receipts yourself, or record an authorized opening balance separately. Manual received totals and paid markers are reference material only.
+6. Select only verified rows, choose **Save review and revalidate**, add a reconciliation note, acknowledge warnings, and confirm the selection in the dialog. Selected contracts, billings, and payments commit in dependency order within one database transaction. Any failure rolls back the selection. Unselected rows remain staged. Results identify each created record. Identical uploads reopen the same review; previously imported rows, unique business references, and payment duplicate checks prevent repeated ledger entries. Different revisions can be staged, but duplicate references must be reconciled rather than reimported.
+
+Nine reports support filters, search, sorting, pagination, UTF-8 CSV export, and printing: monthly collections, annual collections, collections by client/project, contract receivables, outstanding/overdue billing, proposed contracts, and payment history. CSV exports every filtered row; Print prints the visible page. Spreadsheet formula markers in CSV cells are escaped. CSV is the supported spreadsheet export; native Excel and generated PDF invoices are future work.
+
+### Finance privacy, backup, and verification
+
+Client names/contact details, contract titles/scopes/notes, billing descriptions/notes, payment notes, staged workbooks, audit snapshots, and document names/storage paths use Laravel encrypted casts. Amounts and dates remain typed private database fields for exact calculations. DECIMAL(15,2) storage and integer minor-unit/BCMath operations avoid floating-point balances. Financial changes use separate encrypted audit records instead of putting client data in the general activity log. Private responses use no-store/noindex/no-referrer headers and encrypted Inertia history; validation returns to explicit finance routes without flashing financial form input into the session.
+
+Supporting documents accept PDF, JPEG, or PNG up to 10 MB (images up to 24 megapixels). They are stored under storage/app/private/finance/documents and downloaded only through authorized finance routes. No public media-library reference or storage link exposes them. Preserve APP_KEY, the database backup, and the entire persistent app_storage volume together. Staged reviews are encrypted database records; browser test fixtures remain in ignored tmp storage. Never commit financial exports, real workbooks, database dumps, or proofs to Git. No real workbook is imported by migrations or automated tests.
+
+    php artisan test --compact tests/Feature/FinanceTest.php tests/Feature/FinanceImportTest.php tests/Feature/FinanceSecurityTest.php
+    php artisan test --compact
+    npm run build
+    php vendor/bin/pint --dirty --format agent
+
+Finance tests use synthetic data and isolated SQLite. They cover exact arithmetic, approval/schedule rules, split/partial allocations, duplicate/retry protection, void/correction, opening balances, overpayments, overdue settlement, reports/filtering/export, private documents, authorization, connector/public isolation, workbook discrepancies, unsafe XML, transactional rollback, and repeat-import protection. Existing portfolio/workspace tests remain in the full regression suite. Production deployment, outgoing notifications, recurring generation, expenses/profitability, client portals, and generated PDF documents are outside this module's current scope. Changes are not automatically pushed or deployed.

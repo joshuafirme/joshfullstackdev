@@ -48,3 +48,5 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'can:manage-content'
 });
 
 require __DIR__.'/workspace.php';
+
+require __DIR__.'/finance.php';

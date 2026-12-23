@@ -9,8 +9,86 @@ const page = usePage(),
     mobile = ref(false),
     sidebar = ref(null),
     toggle = ref(null),
-    dismissed = ref(false);
+    dismissed = ref(false),
+    workspaceExpanded = ref(false),
+    financeExpanded = ref(false);
 const nav = computed(() => page.props.admin?.navigation || []);
+const workspaceNavigation = [
+    ["Overview", "/admin/workspace", "dashboard"],
+    ["Dev Projects", "/admin/workspace/records/projects", "projects"],
+    ["Conversations", "/admin/workspace/conversations", "terminal"],
+    ["Knowledge Base", "/admin/workspace/records/knowledge", "file"],
+    ["Project Handoffs", "/admin/workspace/records/handoffs", "workflow"],
+    ["Development Tasks", "/admin/workspace/records/tasks", "check"],
+    ["Connected Devices", "/admin/workspace/devices", "server"],
+    ["Sync Logs", "/admin/workspace/sync-logs", "list"],
+    ["Workspace Settings", "/admin/workspace/settings", "lock"],
+];
+const currentPath = computed(() => page.url.split(/[?#]/)[0]);
+const financeNavigation = [
+    ["Financial Dashboard", "/admin/workspace/finance", "dashboard"],
+    ["Clients", "/admin/workspace/finance/clients", "profile"],
+    ["Contracts & Quotations", "/admin/workspace/finance/contracts", "file"],
+    ["Billing & Invoices", "/admin/workspace/finance/billings", "calendar"],
+    ["Collections", "/admin/workspace/finance/payments", "credit-card"],
+    ["Financial Reports", "/admin/workspace/finance/reports", "list"],
+];
+const financeActive = computed(
+    () =>
+        currentPath.value === "/admin/workspace/finance" ||
+        currentPath.value.startsWith("/admin/workspace/finance/"),
+);
+const financeMenuVisible = computed(
+    () => financeExpanded.value && (!collapsed.value || mobile.value),
+);
+function toggleFinance() {
+    if (collapsed.value && !mobile.value) {
+        collapsed.value = false;
+        financeExpanded.value = true;
+        saveSidebarPreference("studio-collapsed", false);
+    } else financeExpanded.value = !financeExpanded.value;
+    saveSidebarPreference("studio-finance-expanded", financeExpanded.value);
+}
+watch(financeActive, (active) => {
+    if (active) financeExpanded.value = true;
+});
+
+const workspaceActive = computed(
+    () =>
+        currentPath.value === "/admin/workspace" ||
+        (currentPath.value.startsWith("/admin/workspace/") &&
+            !financeActive.value),
+);
+const workspaceMenuVisible = computed(
+    () => workspaceExpanded.value && (!collapsed.value || mobile.value),
+);
+function workspaceLinkActive(href) {
+    return (
+        currentPath.value === href ||
+        (href !== "/admin/workspace" &&
+            currentPath.value.startsWith(href + "/"))
+    );
+}
+function saveSidebarPreference(key, value) {
+    try {
+        localStorage.setItem(key, String(value));
+    } catch {
+        /* Navigation also works when browser storage is unavailable. */
+    }
+}
+function toggleWorkspace() {
+    if (collapsed.value && !mobile.value) {
+        collapsed.value = false;
+        workspaceExpanded.value = true;
+        saveSidebarPreference("studio-collapsed", false);
+    } else {
+        workspaceExpanded.value = !workspaceExpanded.value;
+    }
+    saveSidebarPreference("studio-workspace-expanded", workspaceExpanded.value);
+}
+watch(workspaceActive, (active) => {
+    if (active) workspaceExpanded.value = true;
+});
 const icon = (name) =>
     ({
         "skill-categories": "layers",
@@ -38,7 +116,7 @@ function toggleSidebar() {
         }
     } else {
         collapsed.value = !collapsed.value;
-        localStorage.setItem("studio-collapsed", String(collapsed.value));
+        saveSidebarPreference("studio-collapsed", collapsed.value);
     }
 }
 function closeSidebar() {
@@ -52,7 +130,21 @@ onMounted(() => {
     match = window.matchMedia("(max-width:900px)");
     resize();
     match.addEventListener("change", resize);
-    collapsed.value = localStorage.getItem("studio-collapsed") === "true";
+    workspaceExpanded.value = workspaceActive.value;
+    financeExpanded.value = financeActive.value;
+    try {
+        collapsed.value = localStorage.getItem("studio-collapsed") === "true";
+        const savedFinance = localStorage.getItem("studio-finance-expanded");
+        if (savedFinance !== null)
+            financeExpanded.value = savedFinance === "true";
+        const savedWorkspace = localStorage.getItem(
+            "studio-workspace-expanded",
+        );
+        if (savedWorkspace !== null)
+            workspaceExpanded.value = savedWorkspace === "true";
+    } catch {
+        /* Keep navigation defaults when browser storage is unavailable. */
+    }
     window.addEventListener("keydown", key);
 });
 onUnmounted(() => {
@@ -126,61 +218,95 @@ onUnmounted(() => {
                         item.label
                     }}</span></Link
                 >
-                <div class="sidebar-label">Developer Workspace</div>
-                <Link
-                    v-for="item in [
-                        ['Overview', '/admin/workspace', 'dashboard'],
-                        [
-                            'Dev Projects',
-                            '/admin/workspace/records/projects',
-                            'projects',
-                        ],
-                        [
-                            'Conversations',
-                            '/admin/workspace/conversations',
-                            'terminal',
-                        ],
-                        [
-                            'Knowledge Base',
-                            '/admin/workspace/records/knowledge',
-                            'file',
-                        ],
-                        [
-                            'Project Handoffs',
-                            '/admin/workspace/records/handoffs',
-                            'workflow',
-                        ],
-                        [
-                            'Development Tasks',
-                            '/admin/workspace/records/tasks',
-                            'check',
-                        ],
-                        [
-                            'Connected Devices',
-                            '/admin/workspace/devices',
-                            'server',
-                        ],
-                        ['Sync Logs', '/admin/workspace/sync-logs', 'list'],
-                        [
-                            'Workspace Settings',
-                            '/admin/workspace/settings',
-                            'lock',
-                        ],
-                    ]"
-                    :key="item[1]"
-                    :href="item[1]"
-                    :title="item[0]"
-                    :class="{
-                        active:
-                            item[1] === '/admin/workspace'
-                                ? page.url === item[1]
-                                : page.url.startsWith(item[1]),
-                    }"
-                    @click="mobileOpen = false"
-                    ><Icon :name="item[2]" :size="18" /><span>{{
-                        item[0]
-                    }}</span></Link
-                >
+                <div class="sidebar-group">
+                    <button
+                        type="button"
+                        class="sidebar-group-toggle"
+                        :class="{ active: workspaceActive }"
+                        aria-label="Developer Workspace"
+                        title="Developer Workspace"
+                        aria-controls="developer-workspace-links"
+                        :aria-expanded="workspaceMenuVisible"
+                        @click="toggleWorkspace"
+                    >
+                        <Icon name="terminal" :size="18" />
+                        <span>Developer Workspace</span>
+                        <Icon
+                            name="chevron-right"
+                            :size="14"
+                            class="sidebar-group-chevron"
+                            :class="{ 'is-expanded': workspaceMenuVisible }"
+                        />
+                    </button>
+                    <div
+                        id="developer-workspace-links"
+                        v-show="workspaceMenuVisible"
+                        class="sidebar-group-links"
+                    >
+                        <Link
+                            v-for="item in workspaceNavigation"
+                            :key="item[1]"
+                            :href="item[1]"
+                            :title="item[0]"
+                            :class="{ active: workspaceLinkActive(item[1]) }"
+                            :aria-current="
+                                workspaceLinkActive(item[1])
+                                    ? 'page'
+                                    : undefined
+                            "
+                            @click="mobileOpen = false"
+                            ><Icon :name="item[2]" :size="18" /><span>{{
+                                item[0]
+                            }}</span></Link
+                        >
+                    </div>
+                </div>
+                <div class="sidebar-group">
+                    <button
+                        type="button"
+                        class="sidebar-group-toggle"
+                        :class="{ active: financeActive }"
+                        aria-label="Finance Management"
+                        title="Finance Management"
+                        aria-controls="finance-management-links"
+                        :aria-expanded="financeMenuVisible"
+                        @click="toggleFinance"
+                    >
+                        <Icon name="credit-card" :size="18" /><span
+                            >Finance Management</span
+                        ><Icon
+                            name="chevron-right"
+                            :size="14"
+                            class="sidebar-group-chevron"
+                            :class="{ 'is-expanded': financeMenuVisible }"
+                        />
+                    </button>
+                    <div
+                        id="finance-management-links"
+                        v-show="financeMenuVisible"
+                        class="sidebar-group-links"
+                    >
+                        <Link
+                            v-for="item in financeNavigation"
+                            :key="item[1]"
+                            :href="item[1]"
+                            :title="item[0]"
+                            :class="{
+                                active:
+                                    currentPath === item[1] ||
+                                    (item[1] !== '/admin/workspace/finance' &&
+                                        currentPath.startsWith(item[1] + '/')),
+                            }"
+                            :aria-current="
+                                currentPath === item[1] ? 'page' : undefined
+                            "
+                            @click="mobileOpen = false"
+                            ><Icon :name="item[2]" :size="18" /><span>{{
+                                item[0]
+                            }}</span></Link
+                        >
+                    </div>
+                </div>
                 <div class="sidebar-label">Manage</div>
                 <Link
                     href="/admin/media"

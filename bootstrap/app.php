@@ -3,6 +3,7 @@
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\WorkspacePrivacy;
+use App\Services\Workspace\Finance\ReturnLocation;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -31,6 +32,10 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
             if ($e instanceof ValidationException) {
+                if ($request->is('admin/workspace/finance', 'admin/workspace/finance/*')) {
+                    return redirect(ReturnLocation::for($request))->withErrors($e->errors());
+                }
+
                 return $request->is('api/workspace/*') ? response()->json(['message' => 'Validation failed.', 'errors' => $e->errors()], 422) : back()->withErrors($e->errors());
             }
             if ($request->is('api/workspace/*')) {

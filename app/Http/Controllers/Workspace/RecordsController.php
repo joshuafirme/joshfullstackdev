@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
@@ -119,6 +120,9 @@ class RecordsController extends Controller
         $definition = $registry->get($resource);
         $record = $definition['model']::findOrFail($id);
         Gate::authorize('delete', $record);
+        if ($record instanceof Project && $record->contracts()->exists()) {
+            throw ValidationException::withMessages(['record' => 'This project has a financial ledger. Archive it instead of deleting its contracts and receipts.']);
+        }
         DB::transaction(function () use ($record): void {
             ActivityLog::record('Deleted private workspace record', $record);
             $record->delete();
